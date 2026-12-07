@@ -43,9 +43,10 @@ its custom domain; never point `editor` at another host by hand.
 with `node release/cloudflare/deploy.mjs --beta`, with the same checks and secrets
 as the editor. Nothing is committed. Its Wasm lives under `beta/` in the bucket,
 each deploy deletes the previous beta's files there, and every page carries
-`X-Robots-Tag: noindex`. The zone's CORS header rule covers `/beta/` as well as
-`/editor/`. The beta is a separate origin, so it never sees the editor's drawings,
-settings or offline copy.
+`X-Robots-Tag: noindex`. About shows the development version of the deployed
+commit, such as `1.2.0-dev+706015e51`. The zone's CORS header rule covers
+`/beta/` as well as `/editor/`. The beta is a separate origin, so it never sees
+the editor's drawings, settings or offline copy.
 
 ## Check
 

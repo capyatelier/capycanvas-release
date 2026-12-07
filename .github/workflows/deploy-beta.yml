@@ -44,7 +44,7 @@ jobs:
           mkdir -p .release-work/beta
           jq --arg repository "https://github.com/$REPOSITORY" --arg commit "$(git -C source rev-parse HEAD)" --arg rust "${rust:?}" '.repository = $repository | .commit = $commit | .rust = $rust | .domain = "beta.capycanvas.art"' release/source.json > .release-work/beta/source.json
           sh release/install-tools.sh .release-work/beta/source.json
-          node release/build.mjs source --beta --skip-tests
+          CAPY_SOURCE_REVISION=$(git -C source rev-parse --short=9 HEAD) node release/build.mjs source --beta --skip-tests
       - name: Deploy to Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
