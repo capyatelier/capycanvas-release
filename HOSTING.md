@@ -34,6 +34,19 @@ downloads allowlist with
 path not in the bucket), then deploys the remaining files with the Worker. The Worker owns the `editor` DNS record through
 its custom domain; never point `editor` at another host by hand.
 
+## Beta
+
+`beta.capycanvas.art` serves a build of any `capycanvas` branch, tag or commit,
+`main` by default, from the Worker `capycanvas-beta` (`release/cloudflare/beta.jsonc`).
+**Actions → Deploy beta** (`.github/workflows/deploy-beta.yml`) builds it with
+`node release/build.mjs source --beta` into `.release-work/beta/` and publishes it
+with `node release/cloudflare/deploy.mjs --beta`, with the same checks and secrets
+as the editor. Nothing is committed. Its Wasm lives under `beta/` in the bucket,
+each deploy deletes the previous beta's files there, and every page carries
+`X-Robots-Tag: noindex`. The zone's CORS header rule covers `/beta/` as well as
+`/editor/`. The beta is a separate origin, so it never sees the editor's drawings,
+settings or offline copy.
+
 ## Check
 
 ```bash

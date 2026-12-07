@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const sha256 = (bytes, encoding = "hex") => createHash("sha256").update(bytes).digest(encoding);
 export const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+export const paths = (beta) => beta
+  ? { config: join(root, ".release-work/beta/source.json"), doc: join(root, ".release-work/beta/doc"), manifest: join(root, ".release-work/beta/manifest.json") }
+  : { config: join(root, "release/source.json"), doc: join(root, "doc"), manifest: join(root, "release/manifest.json") };
 
 export function filesIn(directory, prefix = "") {
   assert.ok(lstatSync(directory).isDirectory(), "Package root must be a real directory");
@@ -100,7 +103,7 @@ export function verify(directory, record, config) {
   verifyRuntime(directory, record.files);
   const module = new WebAssembly.Module(readFileSync(join(directory, wasm[0])));
   assert.deepEqual(WebAssembly.Module.imports(module), record.wasmImports);
-  assert.ok(record.wasmImports.every((item) => item.module === "./layer_web_bg.js" && item.kind === "function"), "Unexpected non-JS Wasm imports");
+  assert.ok(record.wasmImports.every((item) => /^\.\/layer_web(?:_gpu)?_bg\.js$/.test(item.module) && item.kind === "function"), "Unexpected non-JS Wasm imports");
   for (const path of Object.keys(record.files)) {
     assert.ok(!/\.(?:rs|toml|map|d\.ts|so|a|rlib|exe)$/.test(path), `Unexpected build/source artifact: ${path}`);
     if (path.startsWith("assets/")) {

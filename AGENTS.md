@@ -19,6 +19,14 @@ never on a workstation, and served by Cloudflare.
   `ref` must be a published release tag; the workflow refuses branches, commits,
   drafts and pre-releases. Deploying an earlier release tag rolls back. A run whose commit is already
   built redeploys the committed package.
+- `.github/workflows/deploy-beta.yml` builds any `capycanvas` ref, `main` by
+  default, and publishes it to https://beta.capycanvas.art/ without committing
+  anything ([HOSTING.md](HOSTING.md#beta)):
+
+  ```bash
+  gh workflow run deploy-beta.yml --repo capyatelier/capycanvas-release -f ref=main
+  ```
+
 - Never build, hand-edit or commit `doc/` locally; local builds (README) only
   test changes to `release/`.
 - Hosting and packaging scripts belong in `release/`; application build logic

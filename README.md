@@ -14,10 +14,11 @@ with releases on `main`.
 | `release/` | Packaging, verification, license policy and pinned source/tools |
 | `release/manifest.json` | Source revision, lockfile hash, dependency inventory, checks, Wasm imports and every published file's SHA-256 |
 | `.github/workflows/deploy.yml` | Build a published Capy Canvas release and commit it |
+| `.github/workflows/deploy-beta.yml` | Build any Capy Canvas ref and deploy it to beta.capycanvas.art |
 | `release/cloudflare/` | Verify the committed package and deploy `doc/` to Cloudflare |
 | [AGENTS.md](AGENTS.md) | How deployments run and how to check the live site |
 | [AUDIT.md](AUDIT.md) | Initial GPL/LGPL and build-process audit, scope and follow-up policy |
-| [HOSTING.md](HOSTING.md) | Cloudflare hosting for editor.capycanvas.art |
+| [HOSTING.md](HOSTING.md) | Cloudflare hosting for editor.capycanvas.art and beta.capycanvas.art |
 
 ## Publish
 
@@ -59,7 +60,9 @@ The wrapper exports exactly the pinned source commit with `git archive` into an
 ignored temporary directory here. It never compiles the source worktree or copies
 an old `../capycanvas/dist` bundle. Uncommitted source edits and a newer source HEAD do
 not enter the release. All application build work calls the exported source's
-`apps/layer-web/package.mjs`, which calls its `build.sh`.
+`apps/layer-web-gpu/package.mjs` (`apps/layer-web/package.mjs` in releases
+before it), which calls its `build.sh`. `--beta` builds the pin in
+`.release-work/beta/source.json` into `.release-work/beta/doc` instead.
 
 Before compilation, the wrapper runs this repository's independent permissive
 license policy against the entire locked Rust workspace and rejects GPL-family

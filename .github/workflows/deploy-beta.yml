@@ -1,0 +1,53 @@
+name: Deploy beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Capy Canvas branch, tag or commit to deploy to beta.capycanvas.art
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-beta
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: cloudflare
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ github.repository_owner }}/capycanvas
+          ref: ${{ inputs.ref }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ github.repository_owner }}/capycanvas-web
+          path: .release-work/capycanvas-web
+          persist-credentials: false
+          sparse-checkout: site/scripts/allow-downloads.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - env:
+          REPOSITORY: ${{ github.repository_owner }}/capycanvas
+        run: |
+          rust=$(sed -n 's/^  RUST_VERSION: "\(.*\)"$/\1/p' source/.github/workflows/release.yml)
+          mkdir -p .release-work/beta
+          jq --arg repository "https://github.com/$REPOSITORY" --arg commit "$(git -C source rev-parse HEAD)" --arg rust "${rust:?}" '.repository = $repository | .commit = $commit | .rust = $rust | .domain = "beta.capycanvas.art"' release/source.json > .release-work/beta/source.json
+          sh release/install-tools.sh .release-work/beta/source.json
+          node release/build.mjs source --beta --skip-tests
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CAPYCANVAS_WEB: ${{ github.workspace }}/.release-work/capycanvas-web
+        run: node release/cloudflare/deploy.mjs --beta

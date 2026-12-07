@@ -5,18 +5,27 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { builtWith, inventory, readJson, root, sha256, verify } from "./verify.mjs";
+import { builtWith, inventory, paths, readJson, root, sha256, verify } from "./verify.mjs";
 
-const config = readJson(join(root, "release/source.json"));
 const args = process.argv.slice(2);
+const beta = args.includes("--beta");
+const { config: configPath, doc: output, manifest: manifestPath } = paths(beta);
+const config = readJson(configPath);
 const browserTests = args.includes("--browser-tests");
 const skipTests = args.includes("--skip-tests");
-const positional = args.filter((arg) => !["--browser-tests", "--skip-tests"].includes(arg));
+const positional = args.filter((arg) => !["--beta", "--browser-tests", "--skip-tests"].includes(arg));
 assert.ok(!skipTests || !browserTests, "--skip-tests cannot be combined with --browser-tests");
-assert.ok(positional.length <= 1 && !positional.some((arg) => arg.startsWith("--")), "Usage: node release/build.mjs [../capycanvas] [--browser-tests|--skip-tests]");
+assert.ok(positional.length <= 1 && !positional.some((arg) => arg.startsWith("--")), "Usage: node release/build.mjs [../capycanvas] [--beta] [--browser-tests|--skip-tests]");
 const source = resolve(positional[0] || join(root, "../capycanvas"));
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { cwd: root, stdio: "inherit", ...options });
 const capture = (cmd, args, options = {}) => run(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 32 * 1024 * 1024, ...options }).trim();
+const webApps = {
+  "layer-web-gpu": { unitTests: ["apps/layer-web-gpu/package.test.mjs"], browserSuites: [["apps/layer-web-gpu/smoke/package-smoke.mjs", "--prebuilt"]] },
+  "layer-web": {
+    unitTests: ["apps/layer-web/run.test.mjs", "apps/layer-web/package.test.mjs"],
+    browserSuites: [["apps/layer-web/test.mjs", "--package"], ["apps/layer-web/test.mjs", "--package", "--gpu-startup"], ["apps/layer-web/test.mjs", "--package", "--preferences"]],
+  },
+};
 function tool(name, override, version) {
   for (const command of override ? [override] : [name, join(process.env.CARGO_HOME || join(homedir(), ".cargo"), "bin", name)]) {
     try {
@@ -37,7 +46,6 @@ const bindgen = tool("wasm-bindgen", process.env.LAYER_WASM_BINDGEN, config.wasm
 const about = tool("cargo-about", process.env.LAYER_CARGO_ABOUT, config.cargoAbout);
 const deny = tool("cargo-deny", process.env.CAPY_CARGO_DENY, config.cargoDeny);
 const resvg = tool("resvg", process.env.LAYER_RESVG, config.resvg);
-const output = join(root, "doc"), manifestPath = join(root, "release/manifest.json");
 const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 if (existsSync(output)) {
   assert.ok(existsSync(manifestPath), "Refusing to replace an unowned doc directory");
@@ -52,9 +60,12 @@ try {
   // Export the reviewed commit, never a dirty worktree or stale dist directory.
   const archive = run("git", ["-C", source, "archive", "--format=tar", config.commit], { stdio: ["ignore", "pipe", "inherit"], maxBuffer: 256 * 1024 * 1024 });
   run("tar", ["-xf", "-", "-C", snapshot], { input: archive, stdio: ["pipe", "inherit", "inherit"] });
+  const app = Object.keys(webApps).find((name) => existsSync(join(snapshot, "apps", name, "package.mjs")));
+  assert.ok(app, "Source has no web app package");
   const options = { cwd: snapshot, env: { ...process.env, CARGO_TARGET_DIR: join(snapshot, "target"), LAYER_WASM_BINDGEN: bindgen, LAYER_CARGO_ABOUT: about, LAYER_RESVG: resvg } };
   run(deny, ["--manifest-path", join(snapshot, "Cargo.toml"), "--locked", "--config", join(root, "release/deny.toml"), "check", "licenses", "sources"], options);
-  const tree = capture("cargo", ["tree", "--locked", "-p", "layer-web", "--target", "wasm32-unknown-unknown", "--edges", "normal", "--prefix", "none", "--format", "{p}|{l}"], options);
+  const tree = capture("cargo", ["tree", "--locked", "-p", app, "--target", "wasm32-unknown-unknown", "--edges", "normal", "--prefix", "none", "--format", "{p}|{l}"], options);
+  const workspace = new Set(JSON.parse(capture("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], options)).packages.map((pkg) => pkg.name));
   const dependencies = [...new Map(tree.split("\n").map((line) => {
     const [pkg, rawLicense] = line.split("|");
     const [name, version] = pkg.split(" ");
@@ -65,14 +76,10 @@ try {
     assert.ok(license && (!/\b(?:A|L)?GPL\b/i.test(license) || approvedSelfCell), `GPL-family or missing license: ${line}`);
     assert.ok(!/^(?:gtk|gdk|glib|gio|pango|cairo|libadwaita|wayland|layer-linux)(?:$|[-\d])/.test(name), `Native dependency in web graph: ${name}`);
     return [name + version, { name, version: version.slice(1), license }];
-  })).values()].sort((a, b) => a.name.localeCompare(b.name, "en"));
-  if (!skipTests) run("node", ["--test", "apps/layer-web/run.test.mjs", "apps/layer-web/package.test.mjs"], options);
-  run("node", ["apps/layer-web/package.mjs"], options);
-  if (browserTests) {
-    run("node", ["apps/layer-web/test.mjs", "--package"], options);
-    run("node", ["apps/layer-web/test.mjs", "--package", "--gpu-startup"], options);
-    run("node", ["apps/layer-web/test.mjs", "--package", "--preferences"], options);
-  }
+  })).values()].filter((dependency) => !workspace.has(dependency.name)).sort((a, b) => a.name.localeCompare(b.name, "en"));
+  if (!skipTests) run("node", ["--test", ...webApps[app].unitTests], options);
+  run("node", [`apps/${app}/package.mjs`], options);
+  if (browserTests) for (const suite of webApps[app].browserSuites) run("node", suite, options);
   const site = join(work, "doc");
   cpSync(join(snapshot, "dist/capycanvas"), site, { recursive: true });
   let notices = readFileSync(join(site, "dependency-licenses.html"), "utf8");
@@ -100,7 +107,7 @@ try {
   if (zuneDependencies.length)
     notices += `\n<section><h2>zune-image upstream license notice</h2><ul>${zuneDependencies.map((dependency) => `<li>${dependency.name} ${dependency.version}</li>`).join("")}</ul><pre>${escapeHtml(zune)}</pre></section>\n`;
   writeFileSync(join(site, "dependency-licenses.html"), notices);
-  const workerTemplate = readFileSync(join(snapshot, "apps/layer-web/sw.js"), "utf8");
+  const workerTemplate = readFileSync(join(snapshot, "apps", app, "sw.js"), "utf8");
   const precache = Object.keys(inventory(site)).filter((path) => !["sw.js", ".capy-package", "CNAME"].includes(path)).map((path) => ({
     path, integrity: "sha256-" + sha256(readFileSync(join(site, path)), "base64"),
   }));
@@ -138,7 +145,7 @@ try {
     if (existsSync(oldManifest)) renameSync(oldManifest, manifestPath);
     throw error;
   }
-  console.log(`Packaged ${config.commit} into doc/`);
+  console.log(`Packaged ${config.commit} into ${output}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
